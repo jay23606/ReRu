@@ -205,7 +205,10 @@ jobs:
           tool: cargo-fuzz
 
       - name: Run the saved inputs, then fuzz for 60 seconds
-        run: cargo +nightly fuzz run resp_parser -- -max_total_time=60
+        # The prebuilt cargo-fuzz is a musl binary and would build for musl.
+        run: >-
+          cargo +nightly fuzz run --target x86_64-unknown-linux-gnu
+          resp_parser -- -max_total_time=60
 
   docker:
     name: Docker image
