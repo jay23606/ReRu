@@ -1134,6 +1134,12 @@ struct XReadOptions<'a> {
 }
 
 fn parse_xread(command: &[Vec<u8>]) -> Result<XReadOptions<'_>, Vec<u8>> {
+    // XREAD has declared arity -4: fewer arguments is an arity error.
+    if command.len() < 4 {
+        return Err(protocol::error(
+            "wrong number of arguments for 'xread' command",
+        ));
+    }
     let mut index = 1;
     let mut count = usize::MAX;
     let mut block = None;
@@ -1771,7 +1777,10 @@ fn execute_command(
             }
         }
     } else if command[0].eq_ignore_ascii_case(b"XTRIM") {
-        if !(command.len() == 4 || (command.len() == 5 && command[3] == b"=")) {
+        // XTRIM has declared arity -4: fewer arguments is an arity error.
+        if command.len() < 4 {
+            protocol::error("wrong number of arguments for 'xtrim' command")
+        } else if !(command.len() == 4 || (command.len() == 5 && command[3] == b"=")) {
             protocol::error("syntax error")
         } else {
             let threshold = &command[command.len() - 1];

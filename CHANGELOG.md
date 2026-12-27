@@ -17,6 +17,9 @@ Because ReRu is pre-1.0, minor versions may include breaking changes.
   changed keys. Primary and replica must both use the new `RERUREP2` format.
 - `SET` under `noeviction` checks growth before writing and avoids cloning the
   dataset. Overwrites that do not grow the dataset also skip the full estimate.
+- `XREAD`, `XREADGROUP`, `XTRIM`, `SCAN`, and `BITCOUNT` return the argument-count
+  error only when a call breaks the arity in `COMMAND INFO`. A valid count with
+  an invalid option now returns `ERR syntax error`, as Redis does.
 
 ### Added
 

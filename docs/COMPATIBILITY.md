@@ -338,7 +338,9 @@ yield an empty page with a nonzero cursor. Continue until the cursor is `0`.
 A full iteration covers every key that stays eligible throughout. Keys inserted,
 deleted, or changed during the iteration may appear, repeat, or be omitted.
 Key order and cursor values can differ from Redis. Restart an iteration at `0`
-after a server restart or when switching servers.
+after a server restart or when switching servers. An option without its value,
+or an unknown option, returns `ERR syntax error`; only a call below the declared
+arity of `-2` returns the argument-count error.
 
 Sorted sets keep a member lookup map and a score-ordered index. Score changes
 update both indexes. Rank lookup is still linear in the number of members;
@@ -478,9 +480,11 @@ subcommand arity errors name the command or `parent|subcommand`, and unknown
 subcommands are reported. A few stream keyword comparisons remain exact rather
 than C-string (`XADD`/`XTRIM`/`XGROUP`/`XAUTOCLAIM` options with a NUL suffix),
 `XAUTOCLAIM`'s start ID, `XGROUP SETID`, and `XREAD` IDs do not accept `+`/`-`,
-`XGROUP DESTROY` on a missing key replies 0, `ENTRIESREAD` uses the generic
-integer error and its reporting differs from Redis, and some `XTRIM`/`XREAD`
-arity and syntax texts still differ. `XAUTOCLAIM` implements bounded scanning
+`XGROUP DESTROY` on a missing key replies 0, and `ENTRIESREAD` uses the generic
+integer error and its reporting differs from Redis. `XREAD`, `XREADGROUP`, and
+`XTRIM` return the argument-count error only below their declared arity, and bad
+options return `ERR syntax error`, as covered by `tests/arity_and_syntax.rs`.
+`XAUTOCLAIM` implements bounded scanning
 (10 x COUNT), a COUNT shared by claims and deleted pending entries, JUSTID, the
 Redis 7 deleted-ID reply, and registers its consumer even when it claims
 nothing. These provide at-least-once processing primitives, not exactly-once
