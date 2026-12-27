@@ -313,3 +313,48 @@ fn commands_sent_while_blocked_run_in_order_after_the_reply() {
         }
     }
 }
+
+#[test]
+fn a_blocked_client_that_keeps_sending_does_not_stall_others() {
+    let server = Server::start();
+    let mut observer = Client::new(&server);
+    for command in [
+        vec![b"BLPOP".as_slice(), b"queue", b"0"],
+        vec![
+            b"XREAD".as_slice(),
+            b"BLOCK",
+            b"0",
+            b"STREAMS",
+            b"s",
+            b"0-0",
+        ],
+    ] {
+        let mut socket = blocked(&server, &command);
+        wait_until_blocked(&mut observer);
+        socket.set_nodelay(true).unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stopped = std::sync::Arc::clone(&stop);
+        let sender = std::thread::spawn(move || {
+            socket
+                .write_all(b"*2\r\n$4\r\nECHO\r\n$900000\r\n")
+                .unwrap();
+            while !stopped.load(std::sync::atomic::Ordering::Relaxed) {
+                socket.write_all(b"x").unwrap();
+                // Slower than the server reads, but faster than its read timeout.
+                let next = Instant::now() + Duration::from_micros(300);
+                while Instant::now() < next {
+                    std::hint::spin_loop();
+                }
+            }
+            socket
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        // A stalled server exceeds the client's two-second read timeout.
+        for _ in 0..50 {
+            assert_eq!(observer.call(&[b"GET", b"key"]), Reply::Bulk(None));
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        disconnect(sender.join().unwrap());
+        wait_for_one_client(&mut observer);
+    }
+}

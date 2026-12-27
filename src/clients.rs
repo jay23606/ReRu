@@ -27,6 +27,10 @@ const READ_POLL: Option<Duration> = if cfg!(windows) {
 // data than this stays hidden until the wait ends.
 const MAX_PENDING_INPUT: usize = 1024 * 1024;
 
+// A client that keeps sending must not hold up its own wait, or the waiters
+// queued behind it. The next check continues where this one stopped.
+const MAX_DRAIN_TIME: Duration = Duration::from_millis(5);
+
 #[derive(Default)]
 pub struct Registry(Mutex<HashMap<u64, Arc<LiveClient>>>);
 
@@ -318,15 +322,22 @@ impl<'a> DisconnectProbe<'a> {
     }
 
     /// Unread commands hide a close from `peek`, so move them out of the way.
+    /// This can wait for the socket: call it without the gate or dataset lock.
     fn closed_behind_input(&self) -> bool {
         let mut pending = self.0.pending.lock().unwrap();
         let mut chunk = [0; 4096];
+        let started = Instant::now();
         let closed = loop {
             if pending.len() >= MAX_PENDING_INPUT {
                 break is_closed(self.0.socket.peek(&mut chunk[..1]));
             }
             match (&self.0.socket).read(&mut chunk) {
-                Ok(count) if count > 0 => pending.extend(&chunk[..count]),
+                Ok(count) if count > 0 => {
+                    pending.extend(&chunk[..count]);
+                    if started.elapsed() >= MAX_DRAIN_TIME {
+                        break false;
+                    }
+                }
                 result => break is_closed(result),
             }
         };
