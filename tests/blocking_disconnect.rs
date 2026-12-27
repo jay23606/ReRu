@@ -358,3 +358,33 @@ fn a_blocked_client_that_keeps_sending_does_not_stall_others() {
         wait_for_one_client(&mut observer);
     }
 }
+
+#[test]
+fn input_kept_for_a_blocked_client_is_bounded() {
+    const LIMIT: usize = 64 * 1024 * 1024;
+    let server = Server::start();
+    let mut observer = Client::new(&server);
+    let mut socket = blocked(&server, &[b"BLPOP", b"queue", b"0"]);
+    wait_until_blocked(&mut observer);
+    socket
+        .set_write_timeout(Some(Duration::from_millis(500)))
+        .unwrap();
+    // Sending stops once the server's buffer and the socket buffers are full.
+    let chunk = vec![b'\n'; 64 * 1024];
+    let mut sent = 0;
+    while sent < LIMIT {
+        match socket.write(&chunk) {
+            Ok(count) => sent += count,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                break
+            }
+            Err(error) => panic!("{error}"),
+        }
+    }
+    assert!(sent < LIMIT, "the server kept reading while blocked");
+}
