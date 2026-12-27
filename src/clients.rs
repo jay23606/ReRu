@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read};
 use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, AtomicUsize, Ordering};
@@ -23,6 +23,14 @@ const READ_POLL: Option<Duration> = if cfg!(windows) {
     None
 };
 
+// Roughly the most input kept for a blocked client. A close behind more unread
+// data than this stays hidden until the wait ends.
+const MAX_PENDING_INPUT: usize = 1024 * 1024;
+
+// A client that keeps sending must not hold up its own wait, or the waiters
+// queued behind it. The next check continues where this one stopped.
+const MAX_DRAIN_TIME: Duration = Duration::from_millis(5);
+
 #[derive(Default)]
 pub struct Registry(Mutex<HashMap<u64, Arc<LiveClient>>>);
 
@@ -35,6 +43,8 @@ struct LiveClient {
     killed: AtomicBool,
     blocked: AtomicBool,
     unblock: AtomicU8,
+    // Input that arrived while the client was blocked, not yet parsed.
+    pending: Mutex<VecDeque<u8>>,
     activity: Mutex<Activity>,
 }
 
@@ -91,6 +101,7 @@ impl Registry {
             killed: AtomicBool::new(false),
             blocked: AtomicBool::new(false),
             unblock: AtomicU8::new(0),
+            pending: Mutex::new(VecDeque::new()),
             activity: Mutex::new(Activity {
                 name: String::new(),
                 last_command: "NULL",
@@ -239,6 +250,16 @@ pub struct SocketReader<'a>(&'a LiveClient);
 impl Read for SocketReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         while !self.0.killed.load(Ordering::Relaxed) {
+            {
+                let mut pending = self.0.pending.lock().unwrap();
+                if !pending.is_empty() {
+                    let count = pending.read(buf)?;
+                    if pending.is_empty() {
+                        *pending = VecDeque::new();
+                    }
+                    return Ok(count);
+                }
+            }
             match (&self.0.socket).read(buf) {
                 // Retry inside Read so a timeout in the middle of a RESP
                 // frame preserves parser progress and the bytes already read.
@@ -268,7 +289,7 @@ impl Drop for Blocking<'_> {
 }
 
 /// A short read timeout lets a blocked command observe FIN/RST without a
-/// second thread or consuming bytes from the client's command stream.
+/// second thread. Bytes read while looking for it are kept for `SocketReader`.
 pub struct DisconnectProbe<'a>(&'a LiveClient);
 
 impl<'a> DisconnectProbe<'a> {
@@ -294,21 +315,47 @@ impl<'a> DisconnectProbe<'a> {
         if self.killed() {
             return true;
         }
-        match self.0.socket.peek(&mut [0; 1]) {
-            Ok(0) => true,
-            Ok(_) => false,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::WouldBlock
-                        | io::ErrorKind::TimedOut
-                        | io::ErrorKind::Interrupted
-                ) =>
-            {
-                false
-            }
-            Err(_) => true,
+        if self.0.blocked.load(Ordering::Relaxed) {
+            return self.closed_behind_input();
         }
+        is_closed(self.0.socket.peek(&mut [0; 1]))
+    }
+
+    /// Unread commands hide a close from `peek`, so move them out of the way.
+    /// This can wait for the socket: call it without the gate or dataset lock.
+    fn closed_behind_input(&self) -> bool {
+        let mut pending = self.0.pending.lock().unwrap();
+        let mut chunk = [0; 4096];
+        let started = Instant::now();
+        let closed = loop {
+            if pending.len() >= MAX_PENDING_INPUT {
+                break is_closed(self.0.socket.peek(&mut chunk[..1]));
+            }
+            match (&self.0.socket).read(&mut chunk) {
+                Ok(count) if count > 0 => {
+                    pending.extend(&chunk[..count]);
+                    if started.elapsed() >= MAX_DRAIN_TIME {
+                        break false;
+                    }
+                }
+                result => break is_closed(result),
+            }
+        };
+        if closed {
+            // End the connection without running the commands it left behind.
+            self.0.killed.store(true, Ordering::Relaxed);
+        }
+        closed
+    }
+}
+
+fn is_closed(read: io::Result<usize>) -> bool {
+    match read {
+        Ok(count) => count == 0,
+        Err(error) => !matches!(
+            error.kind(),
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
+        ),
     }
 }
 
