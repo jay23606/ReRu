@@ -77,6 +77,8 @@ Because ReRu is pre-1.0, minor versions may include breaking changes.
 
 ### Fixed
 
+- A client that sent more commands while blocked and then disconnected no
+  longer takes the next list item, sorted-set member or stream entry.
 - `COMMAND INFO "slowlog|get"` reports arity `-2`, because the count is optional.
 - `ZRANK` and `ZREVRANK` accept `WITHSCORE` and return the rank and score in one reply.
 - Keyspace `SCAN` no longer sorts the whole keyspace per page or skips stable
