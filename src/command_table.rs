@@ -390,9 +390,10 @@ fn metadata(name: &str) -> Metadata {
         | "object" | "ping" | "pubsub" | "punsubscribe" | "psubscribe" | "publish" | "quit"
         | "randomkey" | "reset" | "save" | "scan" | "select" | "subscribe" | "time" | "unwatch"
         | "unsubscribe" | "xread" | "xreadgroup" | "latency" | "latency|history"
-        | "latency|latest" | "latency|reset" | "xgroup" | "xinfo" | "lmpop" | "blmpop"
-        | "zmpop" | "bzmpop" | "sintercard" | "sunioncard" | "sdiffcard" | "zintercard"
-        | "zdiff" | "zinter" | "zunion" | "memory" | "xgroup|help" | "xinfo|help" => (0, 0, 0),
+        | "latency|latest" | "latency|reset" | "slowlog" | "slowlog|get" | "slowlog|len"
+        | "slowlog|reset" | "xgroup" | "xinfo" | "lmpop" | "blmpop" | "zmpop" | "bzmpop"
+        | "sintercard" | "sunioncard" | "sdiffcard" | "zintercard" | "zdiff" | "zinter"
+        | "zunion" | "memory" | "xgroup|help" | "xinfo|help" => (0, 0, 0),
         "copy" | "rename" | "renamenx" | "smove" | "lmove" | "blmove" | "rpoplpush"
         | "brpoplpush" | "zrangestore" | "lcs" => (1, 2, 1),
         "geosearchstore" => (1, 2, 1),

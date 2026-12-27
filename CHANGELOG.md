@@ -77,6 +77,9 @@ Because ReRu is pre-1.0, minor versions may include breaking changes.
 
 ### Fixed
 
+- The Docker image builds again. It had failed since the benchmark suite was
+  added.
+- `COMMAND INFO` reports no key positions for `SLOWLOG` and its subcommands.
 - A client that sent more commands while blocked and then disconnected no
   longer takes the next list item, sorted-set member or consumer-group entry.
   Closing only the sending side also ends the connection without running the
