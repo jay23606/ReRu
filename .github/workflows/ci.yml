@@ -145,11 +145,12 @@ jobs:
           RERU_REDIS_REFERENCE_PORT: "6391"
 
       # Without this, a renamed variable would skip every comparison unnoticed.
+      # The comparisons send over 900 commands, and the start-up checks only a few.
       - name: Confirm that the tests used Redis
         run: |
           commands=$(docker exec reference redis-cli info stats | tr -d '\r' | sed -n 's/^total_commands_processed://p')
           echo "Redis ran $commands commands"
-          test "$commands" -gt 1000
+          test "$commands" -gt 500
 
       - name: Exchange RDB and AOF files
         run: |
