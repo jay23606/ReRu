@@ -244,16 +244,14 @@ pub(crate) fn blocking_timeout_reply(probe: Option<&clients::DisconnectProbe>) -
 
 // Keep the dataset lock in the Condvar wait, but wake often enough to detect
 // a disconnected blocking client even when no key changes. No monitor thread
-// or queued waiter survives the connection.
+// or queued waiter survives the connection. Callers probe the socket before they
+// take the gate again, never here: a slow client would hold the dataset lock.
 fn wait_for_change<'a>(
     store: &Store,
     entries: MutexGuard<'a, Dataset>,
     deadline: Option<Instant>,
     probe: Option<&clients::DisconnectProbe>,
 ) -> Option<MutexGuard<'a, Dataset>> {
-    if connection_closed(probe) {
-        return None;
-    }
     let remaining = deadline.map(|end| end.saturating_duration_since(Instant::now()));
     if remaining.is_some_and(|duration| duration.is_zero()) {
         return None;
@@ -276,7 +274,7 @@ fn wait_for_change<'a>(
     if probe.is_some_and(clients::DisconnectProbe::unblocked) {
         return None;
     }
-    (!connection_closed(probe)).then_some(entries)
+    Some(entries)
 }
 
 fn is_mutating(command: &[Vec<u8>]) -> bool {
@@ -1850,8 +1848,11 @@ fn execute_command(
                         };
                         let blocking = allow_blocking && options.block.is_some();
                         let mut waiter = Waiter::new(store, probe.filter(|_| blocking));
+                        if connection_closed(probe) {
+                            return b"*-1\r\n".to_vec();
+                        }
                         loop {
-                            if connection_closed(probe) {
+                            if client_killed(probe) {
                                 break b"*-1\r\n".to_vec();
                             }
                             if waiter.cancelled(deadline) {
@@ -1878,6 +1879,9 @@ fn execute_command(
                                 None => break blocking_timeout_reply(probe),
                             };
                             drop(entries);
+                            if connection_closed(probe) {
+                                break b"*-1\r\n".to_vec();
+                            }
                             gate = allow_blocking.then(|| store.command_gate.lock().unwrap());
                             entries = store.entries.lock().unwrap();
                         }
