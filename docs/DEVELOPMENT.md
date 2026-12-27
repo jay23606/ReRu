@@ -118,7 +118,7 @@ Every pull request runs these jobs from `.github/workflows/ci.yml`:
 | Rustdoc | Documentation builds without warnings |
 | Benchmark smoke | The benchmarks still run |
 | Compare with Redis | Exact replies, and RDB and AOF exchange, against Redis 8.10.2 |
-| Dependencies | Allowed runtime crates, licences and security advisories (`deny.toml`) |
+| Dependencies | Allowed runtime crates, their licences and security advisories (`deny.toml`). A weekly audit also covers development crates |
 | Workflows and scripts | Workflow lint and security, and Python type checks |
 | Fuzz the RESP parser | Saved inputs, then 60 seconds of fuzzing |
 | Docker image | The image builds and answers `PING` |
